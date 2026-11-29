@@ -1,6 +1,10 @@
 # 엄지키
 
-갤럭시 폴드처럼 넓은 화면에서 쓰기 편하도록 만든, 자음에서 모음 쪽으로 긋는 방식의 한글 키보드(안드로이드 입력기)입니다.
+갤럭시 Z 폴드처럼 넓은 화면에서 쓰기 편하도록 만든, 자음에서 모음 쪽으로 긋는 방식의 한글 키보드(안드로이드 입력기)입니다. 삼성 키보드의 모아키와 비슷한 입력 방식이며, 삼성전자와는 관계없는 개인 프로젝트입니다.
+
+**Umjikey** is a flick-style Korean (Hangul) keyboard for Android foldables such as the Galaxy Z Fold. You press a consonant and drag toward a vowel to enter a whole syllable. On the unfolded screen the keys are not stretched across the full width; the keyboard is split into blocks placed near each thumb. No permissions, no network access. Not affiliated with Samsung.
+
+[최신 APK 내려받기](../../releases/latest)
 
 ![펼친 화면: 한글을 좌우로 나누고 가운데에 숫자·기호](docs/ko-num-0-split.png)
 
