@@ -1,0 +1,13 @@
+# 빌드 산출물
+.gradle/
+.kotlin/
+build/
+dist/
+
+# 내 컴퓨터에만 있는 설정
+local.properties
+
+# 서명 키와 비밀번호: 절대 올리지 않는다
+*.keystore
+*.jks
+keystore.properties
