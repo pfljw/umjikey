@@ -41,6 +41,8 @@ data class Prefs(
     val suggest: Boolean = true,
     /** 영문 문장 첫 글자를 자동으로 대문자로. */
     val autoCaps: Boolean = true,
+    /** 잠금 상용구(암호 등)를 비밀번호 칸에서만 넣는다. */
+    val lockedOnlyInPasswordFields: Boolean = true,
 ) {
     fun variant(preset: WidePreset = widePreset): Int =
         variants.getOrElse(preset.ordinal) { 0 }.coerceIn(0, preset.variants.size - 1)
@@ -76,6 +78,7 @@ object PrefsStore {
             diagSwap = p.getBoolean("diagSwap", d.diagSwap),
             suggest = p.getBoolean("suggest", d.suggest),
             autoCaps = p.getBoolean("autoCaps", d.autoCaps),
+            lockedOnlyInPasswordFields = p.getBoolean("lockedOnlyInPasswordFields", d.lockedOnlyInPasswordFields),
         )
     }
 
@@ -128,6 +131,7 @@ object PrefsStore {
             .putBoolean("diagSwap", v.diagSwap)
             .putBoolean("suggest", v.suggest)
             .putBoolean("autoCaps", v.autoCaps)
+            .putBoolean("lockedOnlyInPasswordFields", v.lockedOnlyInPasswordFields)
             .apply()
     }
 }

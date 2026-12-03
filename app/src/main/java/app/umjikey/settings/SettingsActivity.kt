@@ -137,6 +137,16 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, "입력 기록을 지웠습니다", Toast.LENGTH_SHORT).show()
         }
         toggle("영문 문장 첫 글자 자동 대문자", prefs.autoCaps) { update(prefs.copy(autoCaps = it)) }
+
+        section("상용구")
+        note(
+            "이메일·주소·암호처럼 자주 쓰는 글을 넣어 두고 단축어로 불러옵니다. 기기 안에만 암호화해서 저장하고, " +
+                "'잠금' 항목은 입력할 때마다 지문·PIN 같은 본인 확인을 거칩니다.",
+        )
+        button("상용구 넣기·고치기") { startActivity(Intent(this, SnippetsActivity::class.java)) }
+        toggle("잠금 항목은 비밀번호 칸에서만 넣기", prefs.lockedOnlyInPasswordFields) {
+            update(prefs.copy(lockedOnlyInPasswordFields = it))
+        }
     }
 
     private fun update(p: Prefs) {

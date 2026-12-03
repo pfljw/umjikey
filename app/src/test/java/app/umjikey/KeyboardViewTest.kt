@@ -464,6 +464,33 @@ class KeyboardViewTest {
         assertEquals("한 번 붙여넣으면 단추는 사라진다", null, v.stripCenter("붙여넣기"))
     }
 
+    @Test fun snippetsShowForShortcutsAndInAList() {
+        val all = listOf("s1" to "회사 메일", "s2" to "🔒 은행")
+        logic.shortcuts = { typed -> if ("메일".startsWith(typed) || typed == "메") listOf(all[0]) else emptyList() }
+        val v = keyboard(cover)
+        logic.onShortcuts = { v.shortcutHints = it }
+        val picked = ArrayList<Pair<String, Boolean>>()
+        v.onSnippet = { id, replace -> picked.add(id to replace) }
+        assertEquals("넣어 둔 것이 없으면 상용구 단추도 없다", null, v.stripCenter("상용구"))
+        v.snippets = all
+
+        // 단축어를 치면 제안 줄에 뜬다
+        stroke(v, key(v, "ㅁ"), -30 to 0, 0 to 0)          // 메
+        assertTrue(v.stripCenter("회사 메일") != null)
+        stroke(v, v.stripCenter("회사 메일")!!)
+        assertEquals("단축어로 고르면 친 것을 지우고 넣는다", listOf("s1" to true), picked)
+
+        // 메뉴의 '상용구' 단추로 전체 목록
+        stroke(v, v.stripCenter("메뉴")!!)
+        stroke(v, v.stripCenter("상용구")!!)
+        assertTrue(v.stripCenter("회사 메일") != null && v.stripCenter("🔒 은행") != null && v.stripCenter("닫기") != null)
+        shot(v, "cover-snippets")
+        stroke(v, v.stripCenter("🔒 은행")!!)
+        assertEquals("목록에서 고르면 친 것은 그대로 둔다", listOf("s1" to true, "s2" to false), picked)
+        assertEquals("고르고 나면 목록이 닫힌다", null, v.stripCenter("닫기"))
+        for (r in v.stripRects()) assertTrue(r.right <= v.width)
+    }
+
     @Test fun stripButtonsChangePresetAndSize() {
         val v = wide(WidePreset.KO_NUM)
         val h0 = v.height

@@ -10,9 +10,16 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import app.umjikey.keyboard.KeyboardView
 import app.umjikey.settings.PrefsStore
+import app.umjikey.secure.KeyLostException
+import app.umjikey.secure.LockedException
+import app.umjikey.secure.UnavailableException
+import app.umjikey.secure.UnlockActivity
 import app.umjikey.settings.SettingsActivity
+import app.umjikey.snippet.Snippet
+import app.umjikey.snippet.SnippetFile
 import app.umjikey.suggest.WordFile
 import kotlin.math.abs
 
@@ -32,12 +39,21 @@ class UmjiImeService : InputMethodService(), Editor,
         updatePaste()
     }
 
+    /** 지금 입력창이 비밀번호 칸인지. */
+    private var passwordField = false
+
+    /** 본인 확인을 받으러 간 사이에 기억해 두는, 넣으려던 잠금 항목과 그때의 입력창. */
+    private class Pending(val id: String, val replaceTyped: Boolean, val field: String, val at: Long)
+    private var pending: Pending? = null
+
     override fun onCreate() {
         super.onCreate()
         logic = InputLogic(this)
         logic.words = WordFile.store(this)
         logic.onStateChanged = { keyboard?.refresh() }
         logic.onSuggestions = { keyboard?.suggestions = it }
+        logic.shortcuts = { typed -> SnippetFile.store(this).match(typed).map(::chip) }
+        logic.onShortcuts = { keyboard?.shortcutHints = it }
         PrefsStore.sp(this).registerOnSharedPreferenceChangeListener(this)
         getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
     }
@@ -62,8 +78,70 @@ class UmjiImeService : InputMethodService(), Editor,
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         keyboard?.suggestions = logic.suggestions
+        keyboard?.shortcutHints = logic.shortcutHints
+        keyboard?.snippets = SnippetFile.store(this).all.map(::chip)
         updatePaste()
+        resumePending()
     }
+
+    // ── 상용구 ──────────────────────────────────────────────
+
+    /** 자판에 보일 (id, 이름). 내용은 넘기지 않는다. */
+    private fun chip(item: Snippet): Pair<String, String> = item.id to (if (item.locked) "🔒 " else "") + item.label
+
+    /** 입력창을 구별하는 값: 본인 확인을 받고 돌아왔을 때 같은 칸인지 확인하는 데 쓴다. */
+    private fun fieldKey(): String =
+        currentInputEditorInfo?.let { "${it.packageName}:${it.fieldId}:${it.inputType}" } ?: ""
+
+    private fun insertSnippet(id: String, replaceTyped: Boolean) {
+        val store = SnippetFile.store(this)
+        val item = store.find(id) ?: return
+        if (item.locked && PrefsStore.load(this).lockedOnlyInPasswordFields && !passwordField) {
+            // 암호를 대화창이나 검색창에 잘못 넣는 일을 막는다.
+            toast("잠금 항목은 비밀번호 칸에서만 넣을 수 있습니다 (설정에서 바꿀 수 있음)")
+            return
+        }
+        try {
+            if (!logic.insert(store.reveal(item), replaceTyped)) toast("입력창이 바뀌어 넣지 않았습니다. 다시 눌러 주세요")
+        } catch (e: LockedException) {
+            pending = Pending(id, replaceTyped, fieldKey(), SystemClock.elapsedRealtime())
+            startActivity(Intent(this, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: UnavailableException) {
+            toast(e.message ?: "이 기기에서는 잠금 항목을 쓸 수 없습니다")
+        } catch (e: KeyLostException) {
+            toast("이 잠금 항목은 더 열 수 없습니다. 상용구에서 다시 넣어 주세요")
+        }
+    }
+
+    /** 본인 확인을 받고 같은 입력창으로 돌아왔으면 넣으려던 잠금 항목을 넣는다. 다른 칸이면 넣지 않는다. */
+    private fun resumePending() {
+        val p = pending ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - p.at > PENDING_MS) {
+            pending = null
+            return
+        }
+        if (UnlockActivity.failedAt >= p.at) {
+            pending = null // 확인을 그만뒀다
+            return
+        }
+        if (UnlockActivity.succeededAt < p.at) return // 아직 확인 화면이 떠 있다
+        pending = null
+        if (p.field != fieldKey()) {
+            toast("다른 입력창이라 넣지 않았습니다. 다시 눌러 주세요")
+            return
+        }
+        val store = SnippetFile.store(this)
+        val item = store.find(p.id) ?: return
+        try {
+            // 돌아오는 동안 입력이 다시 시작되어 치던 단축어를 알 수 없으니, 지우지 않고 그대로 넣는다.
+            logic.insert(store.reveal(item), replaceTyped = false)
+        } catch (e: Exception) {
+            toast("넣지 못했습니다. 다시 눌러 주세요")
+        }
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
@@ -84,6 +162,9 @@ class UmjiImeService : InputMethodService(), Editor,
         }
         v.onPrefsEdited = { PrefsStore.save(this, it) }
         v.suggestions = logic.suggestions
+        v.shortcutHints = logic.shortcutHints
+        v.snippets = SnippetFile.store(this).all.map(::chip)
+        v.onSnippet = ::insertSnippet
         keyboard = v
         window?.window?.navigationBarColor = v.backgroundColor
         return v
@@ -104,6 +185,8 @@ class UmjiImeService : InputMethodService(), Editor,
         val numeric = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE ||
             cls == InputType.TYPE_CLASS_DATETIME
         val latin = cls == InputType.TYPE_CLASS_TEXT && variation in LATIN_VARIATIONS
+        passwordField = (cls == InputType.TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS) ||
+            (cls == InputType.TYPE_CLASS_NUMBER && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
 
         // 비밀번호·주소·이메일 칸, 제안을 원하지 않는 칸에서는 제안도 기억도 하지 않는다.
         // 시크릿 모드처럼 "개인화 학습 금지"를 건 칸에서는 제안은 하되 기억하지 않는다.
@@ -224,6 +307,12 @@ class UmjiImeService : InputMethodService(), Editor,
 
     private companion object {
         const val OWN_EDIT_WINDOW_MS = 400L
+        const val PENDING_MS = 60_000L
+        val PASSWORD_VARIATIONS = setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+        )
         const val PASTE_OFFER_MS = 5 * 60_000L
         val LATIN_VARIATIONS = setOf(
             InputType.TYPE_TEXT_VARIATION_PASSWORD,

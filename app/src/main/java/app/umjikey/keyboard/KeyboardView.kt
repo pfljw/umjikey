@@ -138,7 +138,33 @@ class KeyboardView(context: Context) : View(context) {
             }
         }
 
+    /** 치고 있는 단축어에 맞는 상용구 (id, 이름). 낱말 제안보다 앞에 보인다. */
+    var shortcutHints: List<Pair<String, String>> = emptyList()
+        set(value) {
+            if (field != value) {
+                field = value
+                showMenu = false
+                rebuildStrip()
+                invalidate()
+            }
+        }
+
+    /** 넣어 둔 상용구 전체 (id, 이름). 하나라도 있으면 윗줄 메뉴에 '상용구' 단추가 생긴다. */
+    var snippets: List<Pair<String, String>> = emptyList()
+        set(value) {
+            if (field != value) {
+                field = value
+                if (value.isEmpty()) showSnippets = false
+                rebuildStrip()
+                invalidate()
+            }
+        }
+
+    /** 상용구를 골랐다: (id, 치던 단축어를 지우고 넣을지). */
+    var onSnippet: ((String, Boolean) -> Unit)? = null
+
     private var showMenu = false
+    private var showSnippets = false
     private var stripLeft = 0f
     private var active: Gesture? = null
     private var bottomInset = 0
@@ -268,23 +294,37 @@ class KeyboardView(context: Context) : View(context) {
         stripButtons.clear()
         if (width <= 0) return
         var x = stripLeft
+        // 화면 밖으로 나가는 단추는 넣지 않는다. 넣었으면 true.
         fun add(id: String, label: String, minWidth: Float = 0f, action: () -> Unit): Boolean {
-            textPaint.textSize = (if (id == CANDIDATE) 14f else 12.5f) * dp
+            val chip = id == CANDIDATE || id == SNIPPET
+            textPaint.textSize = (if (chip) 14f else 12.5f) * dp
             val bw = max(textPaint.measureText(label) + 18f * dp, minWidth)
-            if (id == CANDIDATE && x + bw > width - sidePad) return false
+            if (x + bw > width - sidePad) return false
             stripButtons.add(StripButton(id, label, RectF(x, 3f * dp, x + bw, stripH - 1f * dp), action))
             x += bw + 5f * dp
             return true
         }
-        if (suggestions.isNotEmpty() && !showMenu) {
+        if (showSnippets) {
+            add("menu", "닫기") { showSnippets = false; rebuildStrip() }
+            for ((id, name) in snippets) {
+                if (!add(SNIPPET, name, 52f * dp) { showSnippets = false; rebuildStrip(); onSnippet?.invoke(id, false) }) break
+            }
+            return
+        }
+        val hints = shortcutHints.isNotEmpty() || suggestions.isNotEmpty()
+        if (hints && !showMenu) {
             add("menu", "메뉴") { showMenu = true; rebuildStrip() }
+            for ((id, name) in shortcutHints) {
+                if (!add(SNIPPET, name, 52f * dp) { onSnippet?.invoke(id, true) }) return
+            }
             for (word in suggestions) {
                 if (!add(CANDIDATE, word, 52f * dp) { logic?.pick(word) }) break
             }
             return
         }
-        if (suggestions.isNotEmpty()) add("menu", "제안") { showMenu = false; rebuildStrip() }
+        if (hints) add("menu", "제안") { showMenu = false; rebuildStrip() }
         add("settings", "설정") { onSettings?.invoke() }
+        if (snippets.isNotEmpty()) add("snippets", "상용구") { showSnippets = true; rebuildStrip() }
         if (isWide) {
             add("preset", "배치: ${prefs.widePreset.title}") { cyclePreset() }
             val preset = prefs.widePreset
@@ -566,14 +606,17 @@ class KeyboardView(context: Context) : View(context) {
         val l = logic
 
         for (s in stripButtons) {
-            val candidate = s.id == CANDIDATE
+            val candidate = s.id == CANDIDATE || s.id == SNIPPET
             fill.color = when {
                 g?.strip === s -> palette.keyDown
                 candidate -> palette.key
                 else -> palette.keyFn
             }
             canvas.drawRoundRect(s.rect, 8f * dp, 8f * dp, fill)
-            text(canvas, s.label, s.rect.centerX(), s.rect.centerY(), (if (candidate) 14f else 12.5f) * dp, palette.text)
+            text(
+                canvas, s.label, s.rect.centerX(), s.rect.centerY(), (if (candidate) 14f else 12.5f) * dp,
+                if (s.id == SNIPPET) palette.accent else palette.text,
+            )
         }
 
         for (b in boxes) {
@@ -759,6 +802,7 @@ class KeyboardView(context: Context) : View(context) {
         const val WIDE_MIN_DP = 480f
         const val STRIP_GUARD_MS = 500L
         const val CANDIDATE = "candidate"
+        const val SNIPPET = "snippet"
         val RESIZING = setOf("preset", "variant", "smaller", "larger")
     }
 }

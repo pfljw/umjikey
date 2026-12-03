@@ -60,6 +60,13 @@ class InputLogic(private val editor: Editor) {
     var suggestions: List<String> = emptyList()
         private set
 
+    // ── 상용구 ──
+    /** 치고 있는 글자로 시작하는 단축어를 가진 상용구의 (id, 이름)을 돌려준다. 내용은 여기로 오지 않는다. */
+    var shortcuts: ((String) -> List<Pair<String, String>>)? = null
+    var onShortcuts: ((List<Pair<String, String>>) -> Unit)? = null
+    var shortcutHints: List<Pair<String, String>> = emptyList()
+        private set
+
     private var state: Compose = Composer.EMPTY
 
     /** 긋는 동작이 시작될 때의 조합 상태. 긋는 동안 미리보기는 늘 여기서 다시 계산한다. */
@@ -354,11 +361,17 @@ class InputLogic(private val editor: Editor) {
     // ── 제안 ────────────────────────────────────────────────
 
     private fun refresh() {
+        val prefix = word.toString() + state.text
+        // 단축어는 비밀번호 칸을 포함해 어디서나 본다(이메일·암호를 넣으려는 곳이 바로 그런 칸이다).
+        val hints = if (prefix.isEmpty()) emptyList() else shortcuts?.invoke(prefix).orEmpty()
+        if (hints != shortcutHints) {
+            shortcutHints = hints
+            onShortcuts?.invoke(hints)
+        }
         val store = words
         val list = if (store == null || !suggesting) {
             emptyList()
         } else {
-            val prefix = word.toString() + state.text
             val prev = previous
             when {
                 prefix.isNotEmpty() -> store.complete(prefix, LIMIT, clock())
@@ -406,6 +419,41 @@ class InputLogic(private val editor: Editor) {
         }
         dropAutoShift()
         refresh()
+    }
+
+    /**
+     * 상용구 내용을 넣는다. [replaceTyped]이면 치던 단축어를 지우고 그 자리에 넣는다.
+     * 내용은 기억하지 않고(낱말 제안에 남지 않게), 넣은 뒤에는 새 낱말로 시작한다.
+     * @return 넣었으면 true. 입력창이 우리가 아는 것과 달라 넣지 않았으면 false.
+     */
+    fun insert(text: String, replaceTyped: Boolean): Boolean {
+        if (base != null) jamoCancel()
+        val typed = word.toString()
+        editor.beginBatch()
+        if (replaceTyped) {
+            if (!state.isEmpty || shown.isNotEmpty()) editor.setComposing("")
+            state = Composer.EMPTY
+            shown = ""
+            if (typed.isNotEmpty() && editor.textBeforeCursor(typed.length) != typed) {
+                editor.endBatch()
+                sync()
+                return false
+            }
+            if (typed.isNotEmpty()) editor.deleteBefore(typed.length)
+        } else if (!state.isEmpty || shown.isNotEmpty()) {
+            editor.finishComposing()
+            state = Composer.EMPTY
+            shown = ""
+        }
+        editor.commit(text)
+        editor.endBatch()
+        word.setLength(0)
+        previous = null
+        picked = null
+        autoCapped = false
+        dropAutoShift()
+        refresh()
+        return true
     }
 
     /** 제안에 뜬 낱말을 기록에서 지운다(오타가 기억됐을 때). */
