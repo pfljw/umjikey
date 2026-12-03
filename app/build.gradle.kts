@@ -18,8 +18,8 @@ android {
         applicationId = "app.umjikey"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.6.2"
+        versionCode = 9
+        versionName = "0.7.0"
     }
 
     // 서명 키는 저장소에 올리지 않는다. keystore.properties가 있을 때만 그 키로 서명하고,

@@ -18,6 +18,8 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import app.umjikey.suggest.WordFile
 
 class SettingsActivity : Activity() {
 
@@ -63,7 +65,8 @@ class SettingsActivity : Activity() {
                 "받침은 자음을 톡 누릅니다. ㅅㅅ → ㅆ 받침, ㄹㄱ → ㄺ 받침.\n" +
                 "쌍자음은 자음 바로 윗줄에 있습니다(ㄷ 위에 ㄸ). 쌍자음 키에서도 똑같이 긋습니다.\n" +
                 "숫자 키를 위로 그으면 !@#$… 기호가, 기호 키는 네 방향으로 그으면 다른 기호가 나옵니다.\n" +
-                "스페이스를 좌우로 끌면 커서가 움직이고, 길게 누르면 키보드를 바꿀 수 있습니다.",
+                "스페이스를 좌우로 끌면 커서가 움직이고, 길게 누르면 키보드를 바꿀 수 있습니다.\n" +
+                "방금 복사한 글이 있으면 자판 윗줄에 붙여넣기 단추가 나옵니다.",
         )
 
         section("펼친 화면 배치")
@@ -114,6 +117,26 @@ class SettingsActivity : Activity() {
         slider("긋기 거리 (작을수록 민감)", "dp", Prefs.FLICK, prefs.flickDp) { update(prefs.copy(flickDp = it)) }
         toggle("방향 길잡이 표시", prefs.guide) { update(prefs.copy(guide = it)) }
         toggle("대각선 바꾸기 (위 ㅡ, 아래 ㅣ)", prefs.diagSwap) { update(prefs.copy(diagSwap = it)) }
+
+        section("입력 도우미")
+        note(
+            "입력했던 낱말을 기억해 두었다가, 다시 치기 시작하면 자판 윗줄에 보여 줍니다. 눌러서 넣고, 길게 누르면 그 낱말을 지웁니다.\n" +
+                "기록은 이 기기 안에만 저장됩니다(앱에 인터넷 권한이 없고, 기기 백업에서도 뺍니다). " +
+                "비밀번호·주소·이메일 칸에서는 기억하지 않고, 시크릿 모드에서도 기억하지 않습니다.",
+        )
+        toggle("입력했던 낱말 제안", prefs.suggest) { update(prefs.copy(suggest = it)) }
+        val count = TextView(this).apply { textSize = 14f }
+        fun showCount() {
+            count.text = "기억한 낱말: ${WordFile.store(this).size}개"
+        }
+        showCount()
+        root.addView(count)
+        button("입력 기록 모두 지우기") {
+            WordFile.clear(this)
+            showCount()
+            Toast.makeText(this, "입력 기록을 지웠습니다", Toast.LENGTH_SHORT).show()
+        }
+        toggle("영문 문장 첫 글자 자동 대문자", prefs.autoCaps) { update(prefs.copy(autoCaps = it)) }
     }
 
     private fun update(p: Prefs) {

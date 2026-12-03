@@ -12,6 +12,7 @@ import app.umjikey.keyboard.KeyboardView
 import app.umjikey.settings.Prefs
 import app.umjikey.settings.PrefsStore
 import app.umjikey.settings.WidePreset
+import app.umjikey.suggest.WordStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,6 +44,7 @@ class KeyboardViewTest {
         v.prefs = prefs
         v.logic = logic
         logic.onStateChanged = { v.refresh(); layout(v) }
+        logic.onSuggestions = { v.suggestions = it }
         v.onPrefsEdited = { layout(v) }
         layout(v)
         return v
@@ -398,6 +400,68 @@ class KeyboardViewTest {
             }
             if (english) v.keyCenter(Kind.LANG)?.let { stroke(v, it) }
         }
+    }
+
+    @Test fun suggestionsShowInTheStripAndCanBePicked() {
+        val store = WordStore()
+        store.learn("안녕하세요", null, 0L)
+        store.learn("안경", null, 0L)
+        logic.words = store
+        val v = keyboard(cover)
+        assertTrue("제안이 없을 때는 단추", v.stripCenter("설정") != null && v.stripCenter("안녕하세요") == null)
+        stroke(v, key(v, "ㅇ"), 30 to 0)                 // 아
+        assertTrue("제안이 뜨면 단추 대신 제안", v.stripCenter("안녕하세요") != null && v.stripCenter("안경") != null)
+        assertTrue(v.stripCenter("설정") == null && v.stripCenter("메뉴") != null)
+        shot(v, "cover-suggest")
+
+        // 메뉴 단추로 설정 쪽과 오간다
+        stroke(v, v.stripCenter("메뉴")!!)
+        assertTrue(v.stripCenter("설정") != null && v.stripCenter("안녕하세요") == null)
+        stroke(v, v.stripCenter("제안")!!)
+        assertTrue(v.stripCenter("안녕하세요") != null)
+
+        // 제안을 누르면 들어가고, 바로 이어서 칠 수 있다(단추와 달리 잠깐 막지 않는다)
+        stroke(v, v.stripCenter("안녕하세요")!!)
+        assertEquals("안녕하세요", editor.all)
+        stroke(v, v.keyCenter(Kind.SPACE)!!)
+        stroke(v, key(v, "ㄴ"), 30 to 0)
+        assertEquals("안녕하세요 나", editor.all)
+    }
+
+    @Test fun longPressOnASuggestionForgetsIt() {
+        val store = WordStore()
+        store.learn("오타임", null, 0L)
+        logic.words = store
+        val v = keyboard(cover)
+        stroke(v, key(v, "ㅇ"), 0 to -30)                // 오
+        val at = v.stripCenter("오타임")!!
+        event(v, MotionEvent.ACTION_DOWN, at.first, at.second)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+        event(v, MotionEvent.ACTION_UP, at.first, at.second)
+        assertEquals("지우기만 하고 넣지는 않는다", "오", editor.all)
+        assertEquals(0, store.size)
+        assertTrue("제안이 사라지면 단추가 돌아온다", v.stripCenter("오타임") == null && v.stripCenter("설정") != null)
+    }
+
+    @Test fun suggestionsThatDoNotFitAreLeftOut() {
+        val store = WordStore()
+        for (w in listOf("가나다라마바사아자차카타파하", "가나다라마바사아자차카타", "가나다라마바사아", "가나다", "가방", "가위")) store.learn(w, null, 0L)
+        logic.words = store
+        val v = keyboard(cover)
+        stroke(v, key(v, "ㄱ"), 30 to 0)                 // 가
+        for (r in v.stripRects()) assertTrue("윗줄 단추가 화면 밖으로 나가지 않는다", r.left >= 0f && r.right <= v.width)
+        assertTrue(v.stripRects().size >= 2)
+    }
+
+    @Test fun pasteButtonAppearsWhenSomethingWasCopied() {
+        val v = keyboard(cover)
+        assertEquals(null, v.stripCenter("붙여넣기"))
+        v.pasteAvailable = true
+        editor.clipboard = "복사한 글"
+        stroke(v, key(v, "ㄱ"), 30 to 0)
+        stroke(v, v.stripCenter("붙여넣기")!!)
+        assertEquals("가복사한 글", editor.all)
+        assertEquals("한 번 붙여넣으면 단추는 사라진다", null, v.stripCenter("붙여넣기"))
     }
 
     @Test fun stripButtonsChangePresetAndSize() {

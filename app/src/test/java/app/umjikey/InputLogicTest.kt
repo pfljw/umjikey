@@ -100,6 +100,7 @@ class InputLogicTest {
     }
 
     @Test fun lettersAndModes() {
+        logic.autoCaps = false
         logic.toggleLang()
         assertEquals(Mode.EN, logic.mode)
         logic.shiftTap()

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 설정은 백업하되, 입력 기록(words.tsv)은 기기 밖으로 나가지 않게 뺀다. (안드로이드 11 이하) -->
+<full-backup-content>
+    <exclude domain="file" path="words.tsv" />
+    <exclude domain="file" path="words.tsv.tmp" />
+</full-backup-content>

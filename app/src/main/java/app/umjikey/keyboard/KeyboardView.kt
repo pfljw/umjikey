@@ -116,6 +116,30 @@ class KeyboardView(context: Context) : View(context) {
     // 그 직후의 터치가 아래 글자 키(예: 입력 방식 선택)에 닿지 않게 잠깐 막아 둔다.
     private var guardUntil = 0L
     private var guardId: String? = null
+
+    /** 윗줄에 띄울 제안 낱말. 있으면 단추 대신 제안이 보이고, 맨 왼쪽 단추로 메뉴와 오간다. */
+    var suggestions: List<String> = emptyList()
+        set(value) {
+            if (field != value) {
+                field = value
+                showMenu = false
+                rebuildStrip()
+                invalidate()
+            }
+        }
+
+    /** 붙여넣을 것이 있으면 윗줄 메뉴에 붙여넣기 단추를 낸다. */
+    var pasteAvailable = false
+        set(value) {
+            if (field != value) {
+                field = value
+                rebuildStrip()
+                invalidate()
+            }
+        }
+
+    private var showMenu = false
+    private var stripLeft = 0f
     private var active: Gesture? = null
     private var bottomInset = 0
 
@@ -201,7 +225,6 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun rebuild() {
         boxes.clear()
-        stripButtons.clear()
         val w = width.toFloat()
         if (w <= 0f) return
 
@@ -236,14 +259,31 @@ class KeyboardView(context: Context) : View(context) {
             }
         }
 
-        // 자판 위 한 줄: 설정, 배치, 크기
-        textPaint.textSize = 12.5f * dp
-        var x = first + gap
-        fun add(id: String, label: String, action: () -> Unit) {
-            val bw = textPaint.measureText(label) + 18f * dp
+        stripLeft = first + gap
+        rebuildStrip()
+    }
+
+    /** 자판 위 한 줄. 제안이 있으면 제안을, 없으면 설정·배치·크기 단추를 보여 준다. */
+    private fun rebuildStrip() {
+        stripButtons.clear()
+        if (width <= 0) return
+        var x = stripLeft
+        fun add(id: String, label: String, minWidth: Float = 0f, action: () -> Unit): Boolean {
+            textPaint.textSize = (if (id == CANDIDATE) 14f else 12.5f) * dp
+            val bw = max(textPaint.measureText(label) + 18f * dp, minWidth)
+            if (id == CANDIDATE && x + bw > width - sidePad) return false
             stripButtons.add(StripButton(id, label, RectF(x, 3f * dp, x + bw, stripH - 1f * dp), action))
             x += bw + 5f * dp
+            return true
         }
+        if (suggestions.isNotEmpty() && !showMenu) {
+            add("menu", "메뉴") { showMenu = true; rebuildStrip() }
+            for (word in suggestions) {
+                if (!add(CANDIDATE, word, 52f * dp) { logic?.pick(word) }) break
+            }
+            return
+        }
+        if (suggestions.isNotEmpty()) add("menu", "제안") { showMenu = false; rebuildStrip() }
         add("settings", "설정") { onSettings?.invoke() }
         if (isWide) {
             add("preset", "배치: ${prefs.widePreset.title}") { cyclePreset() }
@@ -256,6 +296,7 @@ class KeyboardView(context: Context) : View(context) {
         }
         add("smaller", "작게") { resize(-1) }
         add("larger", "크게") { resize(+1) }
+        if (pasteAvailable) add("paste", "붙여넣기") { logic?.paste(); pasteAvailable = false }
     }
 
     private fun cyclePreset() {
@@ -287,6 +328,8 @@ class KeyboardView(context: Context) : View(context) {
             ?.let { it.rect.centerX() to it.rect.centerY() }
 
     internal fun keyRects(): List<RectF> = boxes.map { RectF(it.rect) }
+
+    internal fun stripRects(): List<RectF> = stripButtons.map { RectF(it.rect) }
 
     internal fun stripCenter(prefix: String): Pair<Float, Float>? =
         stripButtons.firstOrNull { it.label.startsWith(prefix) }
@@ -345,6 +388,8 @@ class KeyboardView(context: Context) : View(context) {
             }
             if (s != null) {
                 active = Gesture(pointerId, null, s, x, y, newTracker())
+                // 제안을 길게 누르면 그 낱말을 기록에서 지운다.
+                if (s.id == CANDIDATE) timers.postDelayed(longPress, 550)
                 invalidate()
             }
             // 윗줄의 빈 곳이나 단추를 누른 직후의 터치는 글자 키로 넘기지 않는다.
@@ -434,6 +479,14 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun onLongPress() {
         val g = active ?: return
+        g.strip?.let {
+            if (it.id == CANDIDATE) {
+                g.longPressed = true
+                tick(HapticFeedbackConstants.LONG_PRESS)
+                logic?.forget(it.label)
+            }
+            return
+        }
         val box = g.box ?: return
         when (box.key.kind) {
             Kind.SPACE -> {
@@ -455,10 +508,16 @@ class KeyboardView(context: Context) : View(context) {
         timers.removeCallbacks(repeatDelete)
         invalidate()
         g.strip?.let {
-            if (g.x >= it.rect.left - 10f * dp && g.x <= it.rect.right + 10f * dp && abs(g.y - g.downY) < 24f * dp) {
-                guardUntil = SystemClock.uptimeMillis() + STRIP_GUARD_MS
-                guardId = it.id
+            if (!g.longPressed && g.x >= it.rect.left - 10f * dp && g.x <= it.rect.right + 10f * dp &&
+                abs(g.y - g.downY) < 24f * dp
+            ) {
+                // 자판 크기나 배치를 바꾸는 단추만 뒤따르는 터치를 잠깐 막는다. 제안을 고른 뒤에는 바로 이어서 친다.
+                if (it.id in RESIZING) {
+                    guardUntil = SystemClock.uptimeMillis() + STRIP_GUARD_MS
+                    guardId = it.id
+                }
                 it.action()
+                invalidate()
             }
             return
         }
@@ -507,9 +566,14 @@ class KeyboardView(context: Context) : View(context) {
         val l = logic
 
         for (s in stripButtons) {
-            fill.color = if (g?.strip === s) palette.keyDown else palette.keyFn
+            val candidate = s.id == CANDIDATE
+            fill.color = when {
+                g?.strip === s -> palette.keyDown
+                candidate -> palette.key
+                else -> palette.keyFn
+            }
             canvas.drawRoundRect(s.rect, 8f * dp, 8f * dp, fill)
-            text(canvas, s.label, s.rect.centerX(), s.rect.centerY(), 12.5f * dp, palette.text)
+            text(canvas, s.label, s.rect.centerX(), s.rect.centerY(), (if (candidate) 14f else 12.5f) * dp, palette.text)
         }
 
         for (b in boxes) {
@@ -694,5 +758,7 @@ class KeyboardView(context: Context) : View(context) {
     private companion object {
         const val WIDE_MIN_DP = 480f
         const val STRIP_GUARD_MS = 500L
+        const val CANDIDATE = "candidate"
+        val RESIZING = setOf("preset", "variant", "smaller", "larger")
     }
 }

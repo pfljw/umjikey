@@ -37,6 +37,10 @@ data class Prefs(
     val guide: Boolean = true,
     /** 켜면 위 대각선이 ㅡ, 아래 대각선이 ㅣ. */
     val diagSwap: Boolean = false,
+    /** 입력했던 낱말을 기억해 두었다가 제안한다. */
+    val suggest: Boolean = true,
+    /** 영문 문장 첫 글자를 자동으로 대문자로. */
+    val autoCaps: Boolean = true,
 ) {
     fun variant(preset: WidePreset = widePreset): Int =
         variants.getOrElse(preset.ordinal) { 0 }.coerceIn(0, preset.variants.size - 1)
@@ -70,6 +74,8 @@ object PrefsStore {
             flickDp = p.getInt("flickDp", d.flickDp).coerceIn(Prefs.FLICK),
             guide = p.getBoolean("guide", d.guide),
             diagSwap = p.getBoolean("diagSwap", d.diagSwap),
+            suggest = p.getBoolean("suggest", d.suggest),
+            autoCaps = p.getBoolean("autoCaps", d.autoCaps),
         )
     }
 
@@ -120,6 +126,8 @@ object PrefsStore {
             .putInt("flickDp", v.flickDp)
             .putBoolean("guide", v.guide)
             .putBoolean("diagSwap", v.diagSwap)
+            .putBoolean("suggest", v.suggest)
+            .putBoolean("autoCaps", v.autoCaps)
             .apply()
     }
 }

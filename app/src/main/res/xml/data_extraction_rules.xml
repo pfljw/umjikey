@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 설정은 백업하되, 입력 기록(words.tsv)은 클라우드 백업과 기기 간 옮기기 모두에서 뺀다. (안드로이드 12 이상) -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="words.tsv" />
+        <exclude domain="file" path="words.tsv.tmp" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="words.tsv" />
+        <exclude domain="file" path="words.tsv.tmp" />
+    </device-transfer>
+</data-extraction-rules>
